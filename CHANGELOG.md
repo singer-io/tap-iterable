@@ -1,5 +1,8 @@
 # Changelog
 
+## 2.1.1
+  * Credential check now fails only on 401; a 403 on `channels` no longer fails discovery. [#36](https://github.com/singer-io/tap-iterable/pull/36)
+
 ## 2.1.0
   * Streams that the credentials cannot access are excluded from the catalog during discovery. [#34](https://github.com/singer-io/tap-iterable/pull/34)
   * Added unit tests for discovery access-check logic
