@@ -11,7 +11,7 @@ import requests
 import logging
 import tap_iterable.helper as helper
 from tap_iterable.exceptions import IterableRateLimitError, IterableNotAvailableError, IterableServer5xxError, \
-  raise_for_error
+  IterableForbiddenError, raise_for_error
 
 LOGGER = logging.getLogger()
 
@@ -75,16 +75,21 @@ class Iterable(object):
     return response.json()
 
 
+  def check_api_credentials(self):
+    """Fail fast on invalid credentials (401). A 403 only means the key lacks access to this
+    endpoint, so it is tolerated and handled per stream during discovery."""
+    LOGGER.info("Checking API credentials")
+    try:
+      self.get("channels", limit=1)
+    except IterableForbiddenError:
+      LOGGER.info("Credentials are valid but lack 'read' access to the credential-check endpoint")
+      return
+    LOGGER.info("API credentials are valid")
+
+
   def get_user_fields(self):
     """Get custom user fields, used for generating `users` schema in `discover`."""
     return self.get("users/getFields")
-
-
-  def check_api_credentials(self):
-    """Checks if the provided API credentials are valid by making a test request."""
-    LOGGER.info("Checking API credentials")
-    self.get("channels", limit=1)
-    LOGGER.info("API credentials are valid")
 
 
   #

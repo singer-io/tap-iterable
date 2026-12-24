@@ -1,3 +1,5 @@
+import os
+import tempfile
 import unittest
 from unittest.mock import MagicMock, patch
 
@@ -270,3 +272,60 @@ class TestDiscoverStreams(unittest.TestCase):
         stream_names = [s["stream"] for s in result]
         self.assertNotIn("channels", stream_names)
         self.assertEqual(len(result), len(STREAMS) - 1)
+
+
+class TestMainDiscoverWithForbiddenChannels(unittest.TestCase):
+    """main() must not fail up-front when channels returns 403."""
+
+    def test_discover_excludes_channels_on_403(self):
+        import io
+        import json
+        import sys
+        import tap_iterable
+
+        def fake_get(url, stream=True, headers=None, params=None):
+            response = MagicMock()
+            if "/api/channels" in url:
+                response.status_code = 403
+                response.raise_for_status.side_effect = requests.HTTPError("403")
+                response.json.return_value = {}
+            else:
+                response.status_code = 200
+                response.json.return_value = {"lists": [], "fields": {}}
+            return response
+
+        config_path = os.path.join(tempfile.mkdtemp(), "config.json")
+        with open(config_path, "w") as config_file:
+            json.dump({"api_key": "x", "start_date": "2024-01-01T00:00:00Z"}, config_file)
+
+        out = io.StringIO()
+        with patch.object(sys, "argv", ["tap-iterable", "--config", config_path, "--discover"]), \
+             patch.object(sys, "stdout", out), \
+             patch("requests.get", fake_get):
+            tap_iterable.main()
+
+        names = [s["tap_stream_id"] for s in json.loads(out.getvalue())["streams"]]
+        self.assertNotIn("channels", names)
+        self.assertIn("lists", names)
+
+    def test_main_fails_on_401(self):
+        import json
+        import sys
+        import tap_iterable
+        from tap_iterable.exceptions import IterableUnauthorizedError
+
+        def fake_get(url, stream=True, headers=None, params=None):
+            response = MagicMock()
+            response.status_code = 401
+            response.raise_for_status.side_effect = requests.HTTPError("401")
+            response.json.return_value = {}
+            return response
+
+        config_path = os.path.join(tempfile.mkdtemp(), "config.json")
+        with open(config_path, "w") as config_file:
+            json.dump({"api_key": "bad", "start_date": "2024-01-01T00:00:00Z"}, config_file)
+
+        with patch.object(sys, "argv", ["tap-iterable", "--config", config_path, "--discover"]), \
+             patch("requests.get", fake_get), \
+             self.assertRaises(IterableUnauthorizedError):
+            tap_iterable.main()
